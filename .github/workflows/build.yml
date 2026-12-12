@@ -1,0 +1,100 @@
+name: Build phan mem
+
+on:
+  push:
+    paths: ['project.zip']
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Giai nen
+        run: Expand-Archive project.zip -DestinationPath src
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Cai cong cu
+        working-directory: src/lien-quan-app
+        run: npm install --save-dev electron electron-builder
+      - name: Tao file exe
+        working-directory: src/lien-quan-app
+        run: npx electron-builder --win --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exe
+          path: src/lien-quan-app/dist/*.exe
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Giai nen
+        run: unzip -q project.zip -d src
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Tao du an Android
+        working-directory: src/android-apk
+        run: |
+          npm install @capacitor/core @capacitor/cli @capacitor/android
+          npx cap add android
+          npx cap sync android
+      - name: Tao file apk
+        working-directory: src/android-apk/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: src/android-apk/android/app/build/outputs/apk/debug/app-debug.apk
+
+  release:
+    needs: [windows, android]
+    if: ${{ !cancelled() && (needs.windows.result == 'success' || needs.android.result == 'success') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Dat ten file
+        run: |
+          shopt -s nullglob
+          for f in artifacts/*.exe; do mv "$f" Quan-Ly-Acc-Lien-Quan-Setup.exe; done
+          for f in artifacts/*.apk; do mv "$f" Quan-Ly-Acc-Lien-Quan.apk; done
+          ls -la
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ github.run_number }}
+          name: Ban ${{ github.run_number }}
+          make_latest: true
+          files: |
+            Quan-Ly-Acc-Lien-Quan-Setup.exe
+            Quan-Ly-Acc-Lien-Quan.apk
+
+  trang-tai:
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.dp.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Giai nen
+        run: unzip -q project.zip -d src
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: src/site
+      - id: dp
+        uses: actions/deploy-pages@v4
